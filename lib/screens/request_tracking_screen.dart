@@ -1,8 +1,10 @@
 import 'dart:math';
 
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../data/mock_data.dart';
+import '../data/app_state.dart';
+import '../data/data_source.dart';
 import '../data/models.dart';
 import '../theme/app_colors.dart';
 import '../widgets/blob.dart';
@@ -11,9 +13,9 @@ import '../widgets/winding_steps.dart';
 import 'requests_screen.dart';
 
 class RequestTrackingScreen extends StatefulWidget {
-  const RequestTrackingScreen({super.key, required this.request});
+  const RequestTrackingScreen({super.key, required this.requestId});
 
-  final JobRequest request;
+  final int requestId;
 
   @override
   State<RequestTrackingScreen> createState() => _RequestTrackingScreenState();
@@ -32,11 +34,35 @@ class _RequestTrackingScreenState extends State<RequestTrackingScreen> {
   final _picked = <String>{};
   bool _starError = false;
 
-  JobRequest get _r => widget.request;
+  final _comment = TextEditingController();
+  final _from = TextEditingController();
+  final _to = TextEditingController();
+  final _note = TextEditingController();
+  bool _busy = false;
 
-  void _update(VoidCallback change) {
-    setState(change);
-    AppState.instance.touch();
+  late JobRequest _r;
+
+  @override
+  void dispose() {
+    _comment.dispose();
+    _from.dispose();
+    _to.dispose();
+    _note.dispose();
+    super.dispose();
+  }
+
+  Future<void> _run(
+    Future<void> Function(DataSource s) change, [
+    String? done,
+  ]) async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    final ok = await attempt(context, () => AppState.instance.run(change));
+    if (!mounted) return;
+    setState(() => _busy = false);
+    if (ok && done != null) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(done)));
+    }
   }
 
   void _sendRating() {
@@ -44,16 +70,46 @@ class _RequestTrackingScreenState extends State<RequestTrackingScreen> {
       setState(() => _starError = true);
       return;
     }
-    _update(() {
-      _r.myRating = _stars;
-      _r.status = RequestStatus.rated;
-    });
-    ScaffoldMessenger.of(context)
-        .showSnackBar(const SnackBar(content: Text('انحفظ تقييمك')));
+    _run(
+      (s) => s.rate(_r, _stars, _picked.toList(), _comment.text.trim()),
+      'انحفظ تقييمك',
+    );
+  }
+
+  void _sendQuote() {
+    final from = int.tryParse(_from.text), to = int.tryParse(_to.text);
+    if (from == null || to == null || from < 1 || from > to) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('اكتب سعرين: "من" أقل من "لـ" أو بيساويه'),
+        ),
+      );
+      return;
+    }
+    _run(
+      (s) => s.sendQuote(_r, from, to, _note.text.trim()),
+      'انبعث السعر للزبون',
+    );
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: AppState.instance,
+    builder: (context, _) {
+      final request = AppState.instance.request(widget.requestId);
+      if (request == null) {
+        return Scaffold(
+          appBar: AppBar(title: const Text('متابعة الطلب')),
+          body: const Center(child: CircularProgressIndicator()),
+        );
+      }
+      _r = request;
+      return _page(context);
+    },
+  );
+
+  Widget _page(BuildContext context) {
+    final asTech = AppState.instance.isTech;
     final hasQuote = _r.quoteFrom != null && _r.quoteTo != null;
     return Scaffold(
       appBar: AppBar(title: const Text('متابعة الطلب')),
@@ -82,7 +138,7 @@ class _RequestTrackingScreenState extends State<RequestTrackingScreen> {
                         ),
                       ),
                       Text(
-                        '${_r.tech.name} · ${_r.area} · ${_r.when}',
+                        '${asTech ? _r.customerName : _r.tech.name} · ${_r.area} · ${_r.when}',
                         style: const TextStyle(
                           color: AppColors.muted,
                           fontSize: 12.5,
@@ -95,6 +151,29 @@ class _RequestTrackingScreenState extends State<RequestTrackingScreen> {
               ],
             ),
           ),
+          if (_r.details.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            Text(_r.details, style: Theme.of(context).textTheme.bodyLarge),
+          ],
+          if (_r.phone != null) ...[
+            const SizedBox(height: 12),
+            AppCard(
+              color: AppColors.surface,
+              child: Row(
+                children: [
+                  const Icon(Icons.phone_outlined, color: AppColors.brand),
+                  const SizedBox(width: 10),
+                  Text(asTech ? 'رقم الزبون' : 'رقم الفني'),
+                  const Spacer(),
+                  Text(
+                    _r.phone!,
+                    textDirection: TextDirection.ltr,
+                    style: const TextStyle(fontWeight: FontWeight.w700),
+                  ),
+                ],
+              ),
+            ),
+          ],
           if (hasQuote) ...[
             const SizedBox(height: 12),
             Container(
@@ -119,6 +198,11 @@ class _RequestTrackingScreenState extends State<RequestTrackingScreen> {
                       fontSize: 24,
                     ),
                   ),
+                  if (_r.quoteNote != null)
+                    Text(
+                      _r.quoteNote!,
+                      style: const TextStyle(color: AppColors.white),
+                    ),
                   const SizedBox(height: 4),
                   const Text(
                     'السعر النهائي بيتحدد بعد ما الفني يشوف المكان.',
@@ -129,16 +213,17 @@ class _RequestTrackingScreenState extends State<RequestTrackingScreen> {
             ),
           ],
           const SizedBox(height: 10),
-          WindingSteps(
-            steps: _steps,
-            // After rating, every step counts as finished.
-            activeIndex: _r.status == RequestStatus.rated
-                ? _steps.length
-                : min(_r.status.index, _steps.length - 1),
-            rowHeight: 92,
-          ),
+          if (_r.status != RequestStatus.cancelled)
+            WindingSteps(
+              steps: _steps,
+              // After rating, every step counts as finished.
+              activeIndex: _r.status == RequestStatus.rated
+                  ? _steps.length
+                  : min(_r.status.index, _steps.length - 1),
+              rowHeight: 92,
+            ),
           const SizedBox(height: 10),
-          _actions(),
+          if (asTech) _techActions() else _actions(),
         ],
       ),
     );
@@ -155,14 +240,15 @@ class _RequestTrackingScreenState extends State<RequestTrackingScreen> {
               style: TextStyle(color: AppColors.muted),
             ),
             const SizedBox(height: 12),
-            PillButton(
-              label: 'محاكاة رد الفني (للعرض فقط)',
-              outlined: true,
-              onPressed: () => _update(() {
-                _r.quoteFrom = 40;
-                _r.quoteTo = 60;
-                _r.status = RequestStatus.quoted;
-              }),
+            if (!AppState.instance.source.live)
+              PillButton(
+                label: 'محاكاة رد الفني (للعرض فقط)',
+                outlined: true,
+                onPressed: () => _run((s) => s.sendQuote(_r, 40, 60, '')),
+              ),
+            TextButton(
+              onPressed: () => _run((s) => s.cancelRequest(_r)),
+              child: const Text('إلغاء الطلب'),
             ),
           ],
         );
@@ -172,20 +258,33 @@ class _RequestTrackingScreenState extends State<RequestTrackingScreen> {
             PillButton(
               label: 'موافق على السعر',
               icon: Icons.check_rounded,
-              onPressed: () =>
-                  _update(() => _r.status = RequestStatus.scheduled),
+              onPressed: _busy
+                  ? null
+                  : () => _run((s) => s.acceptQuote(_r), 'تحدد الموعد'),
             ),
             TextButton(
-              onPressed: () => Navigator.of(context).pop(),
-              child: const Text('بفكر فيها'),
+              onPressed: () => _run((s) => s.declineQuote(_r)),
+              child: const Text('السعر مش مناسب'),
             ),
           ],
         );
       case RequestStatus.scheduled:
-        return PillButton(
-          label: 'الفني خلّص الشغل',
-          icon: Icons.task_alt_rounded,
-          onPressed: () => _update(() => _r.status = RequestStatus.done),
+        return Column(
+          children: [
+            const Text(
+              'الفني بيعلّم الشغل إنه خلص، وبعدها بتقيّمه.',
+              textAlign: TextAlign.center,
+              style: TextStyle(color: AppColors.muted),
+            ),
+            if (!AppState.instance.source.live) ...[
+              const SizedBox(height: 12),
+              PillButton(
+                label: 'محاكاة: الفني خلّص الشغل (للعرض فقط)',
+                outlined: true,
+                onPressed: () => _run((s) => s.markDone(_r)),
+              ),
+            ],
+          ],
         );
       case RequestStatus.done:
         return AppCard(
@@ -251,8 +350,19 @@ class _RequestTrackingScreenState extends State<RequestTrackingScreen> {
                     ),
                 ],
               ),
-              const SizedBox(height: 16),
-              PillButton(label: 'أرسل التقييم', onPressed: _sendRating),
+              const SizedBox(height: 12),
+              TextField(
+                controller: _comment,
+                maxLength: 300,
+                decoration: const InputDecoration(
+                  hintText: 'اكتب تعليق (اختياري)',
+                ),
+              ),
+              const SizedBox(height: 8),
+              PillButton(
+                label: 'أرسل التقييم',
+                onPressed: _busy ? null : _sendRating,
+              ),
             ],
           ),
         );
@@ -273,6 +383,78 @@ class _RequestTrackingScreenState extends State<RequestTrackingScreen> {
             ],
           ),
         );
+      case RequestStatus.cancelled:
+        return const _Info('هاد الطلب ملغي.');
     }
   }
+
+  /// What the technician can do at each step.
+  Widget _techActions() => switch (_r.status) {
+    RequestStatus.sent => AppCard(
+      padding: const EdgeInsets.all(18),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'السعر التقريبي (دينار)',
+            style: Theme.of(context).textTheme.titleLarge,
+          ),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              for (final (field, hint) in [(_from, 'من'), (_to, 'لـ')]) ...[
+                Expanded(
+                  child: TextField(
+                    controller: field,
+                    keyboardType: TextInputType.number,
+                    inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                    decoration: InputDecoration(hintText: hint),
+                  ),
+                ),
+                if (field == _from) const SizedBox(width: 12),
+              ],
+            ],
+          ),
+          const SizedBox(height: 10),
+          TextField(
+            controller: _note,
+            maxLength: 200,
+            decoration: const InputDecoration(hintText: 'ملاحظة (اختياري)'),
+          ),
+          const SizedBox(height: 14),
+          PillButton(label: 'ابعت السعر', onPressed: _busy ? null : _sendQuote),
+          Center(
+            child: TextButton(
+              onPressed: () => _run((s) => s.cancelRequest(_r)),
+              child: const Text('ما بقدر آخذ هالشغل'),
+            ),
+          ),
+        ],
+      ),
+    ),
+    RequestStatus.quoted => const _Info('بنستنى موافقة الزبون على السعر.'),
+    RequestStatus.scheduled => PillButton(
+      label: 'خلّصت الشغل',
+      icon: Icons.task_alt_rounded,
+      onPressed: _busy
+          ? null
+          : () => _run((s) => s.markDone(_r), 'خبّرنا الزبون إنه الشغل خلص'),
+    ),
+    RequestStatus.done => const _Info('خلص الشغل. بنستنى تقييم الزبون.'),
+    RequestStatus.rated => _Info('الزبون قيّمك ${_r.myRating ?? ''} من 5.'),
+    RequestStatus.cancelled => const _Info('هاد الطلب ملغي.'),
+  };
+}
+
+class _Info extends StatelessWidget {
+  const _Info(this.text);
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => AppCard(
+    color: AppColors.surface,
+    padding: const EdgeInsets.all(18),
+    child: Text(text, textAlign: TextAlign.center),
+  );
 }

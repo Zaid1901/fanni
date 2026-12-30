@@ -1,7 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../data/mock_data.dart';
+import '../data/app_state.dart';
 import '../data/models.dart';
+import '../data/sample_source.dart';
 import '../theme/app_colors.dart';
 import '../widgets/blob.dart';
 import '../widgets/cards.dart';
@@ -13,51 +14,54 @@ import 'request_tracking_screen.dart';
 /// One problem post. The customer sees interested technicians and picks one.
 /// A technician sees an "I'm interested" button and never enters a price.
 class ProblemDetailScreen extends StatelessWidget {
-  const ProblemDetailScreen({super.key, required this.post});
+  const ProblemDetailScreen({super.key, required this.postId});
 
-  final ProblemPost post;
+  final int postId;
 
-  void _choose(BuildContext context, Technician tech) {
-    final request = JobRequest(
-      tech: tech,
-      title: post.title,
-      details: post.details,
-      area: post.area,
-      when: post.when,
-    );
-    post.chosen = tech;
-    post.request = request;
-    AppState.instance.add(request);
-    _openRequest(context, request);
-  }
-
-  void _openRequest(BuildContext context, JobRequest request) {
-    Navigator.of(context).push(
-      MaterialPageRoute(
-        builder: (_) => RequestTrackingScreen(request: request),
+  Future<void> _choose(
+    BuildContext context,
+    ProblemPost post,
+    Technician tech,
+  ) async {
+    var id = 0;
+    final ok = await attempt(
+      context,
+      () async => id = await AppState.instance.run(
+        (s) => s.chooseTechnician(post, tech),
       ),
     );
+    if (ok && context.mounted) _openRequest(context, id);
   }
 
-  /// Demo only: pretend technicians of this trade tapped "interested".
-  void _simulateInterest() {
-    final matching = technicians.where((t) => t.trade == post.trade);
-    final pool = matching.isNotEmpty ? matching : technicians.take(2);
-    for (final t in pool) {
-      if (!post.interested.contains(t)) post.interested.add(t);
-    }
-    AppState.instance.touch();
+  void _openRequest(BuildContext context, int id) {
+    Navigator.of(context).push(
+      MaterialPageRoute(builder: (_) => RequestTrackingScreen(requestId: id)),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme;
     return Scaffold(
-      appBar: AppBar(title: const Text('تفاصيل المشكلة')),
+      appBar: AppBar(
+        title: const Text('تفاصيل المشكلة'),
+        actions: [
+          if (AppState.instance.isTech)
+            IconButton(
+              tooltip: 'بلّغ عن المشكلة',
+              icon: const Icon(Icons.flag_outlined),
+              onPressed: () => reportDialog(context, 'post', postId),
+            ),
+        ],
+      ),
       body: ListenableBuilder(
         listenable: AppState.instance,
         builder: (context, _) {
           final asTech = AppState.instance.isTech;
+          final post = AppState.instance.problem(postId);
+          if (post == null) {
+            return const Center(child: Text('هاي المشكلة انحلّت أو تسكّرت.'));
+          }
           return ListView(
             padding: const EdgeInsets.fromLTRB(20, 8, 20, 28),
             children: [
@@ -65,7 +69,11 @@ class ProblemDetailScreen extends StatelessWidget {
                 borderRadius: BorderRadius.circular(22),
                 child: AspectRatio(
                   aspectRatio: 16 / 10,
-                  child: ProblemImage(trade: post.trade, image: post.image),
+                  child: ProblemImage(
+                    trade: post.trade,
+                    image: post.image,
+                    url: post.photoUrl,
+                  ),
                 ),
               ),
               const SizedBox(height: 16),
@@ -91,13 +99,9 @@ class ProblemDetailScreen extends StatelessWidget {
               ],
               const SizedBox(height: 22),
               if (asTech)
-                _techSide(context)
-              else if (post.mine)
-                ..._customerSide(context)
+                _techSide(context, post)
               else
-                const NoAuctionNote(
-                  text: 'هاي مشكلة نشرها زبون ثاني. بدّل لوضع الفني من "حسابي" إذا بدك تهتم فيها.',
-                ),
+                ..._customerSide(context, post),
             ],
           );
         },
@@ -105,7 +109,7 @@ class ProblemDetailScreen extends StatelessWidget {
     );
   }
 
-  List<Widget> _customerSide(BuildContext context) {
+  List<Widget> _customerSide(BuildContext context, ProblemPost post) {
     if (post.chosen != null) {
       return [
         AppCard(
@@ -137,7 +141,7 @@ class ProblemDetailScreen extends StatelessWidget {
               const SizedBox(height: 12),
               PillButton(
                 label: 'افتح الطلب',
-                onPressed: () => _openRequest(context, post.request!),
+                onPressed: () => _openRequest(context, post.request!.id),
               ),
             ],
           ),
@@ -161,11 +165,15 @@ class ProblemDetailScreen extends StatelessWidget {
             style: TextStyle(color: AppColors.muted),
           ),
         ),
-        PillButton(
-          label: 'محاكاة اهتمام فنيين (للعرض فقط)',
-          outlined: true,
-          onPressed: _simulateInterest,
-        ),
+        if (AppState.instance.source case final SampleSource sample)
+          PillButton(
+            label: 'محاكاة اهتمام فنيين (للعرض فقط)',
+            outlined: true,
+            onPressed: () {
+              sample.simulateInterest(post);
+              AppState.instance.refresh();
+            },
+          ),
       ],
       for (final tech in [
         ...post.interested,
@@ -174,17 +182,14 @@ class ProblemDetailScreen extends StatelessWidget {
           padding: const EdgeInsets.only(bottom: 12),
           child: _InterestedCard(
             tech: tech,
-            onChoose: () => _choose(context, tech),
+            onChoose: () => _choose(context, post, tech),
           ),
         ),
     ];
   }
 
-  Widget _techSide(BuildContext context) {
-    if (post.chosen != null) {
-      return const NoAuctionNote(text: 'الزبون اختار فني لهاي المشكلة.');
-    }
-    if (post.interested.contains(myTech)) {
+  Widget _techSide(BuildContext context, ProblemPost post) {
+    if (post.iAmInterested) {
       return const NoAuctionNote(
         text: 'سجّلنا اهتمامك. الزبون بيشوف ملفك وتقييماتك، وإذا اختارك بتتفقوا على السعر.',
       );
@@ -194,10 +199,10 @@ class ProblemDetailScreen extends StatelessWidget {
         PillButton(
           label: 'أنا مهتم',
           icon: Icons.front_hand_outlined,
-          onPressed: () {
-            post.interested.add(myTech);
-            AppState.instance.touch();
-          },
+          onPressed: () => attempt(
+            context,
+            () => AppState.instance.run((s) => s.showInterest(post)),
+          ),
         ),
         const SizedBox(height: 8),
         const Text(

@@ -1,6 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../data/mock_data.dart';
+import '../data/app_state.dart';
 import '../data/models.dart';
 import '../theme/app_colors.dart';
 import '../widgets/blob.dart';
@@ -20,7 +20,8 @@ class RequestsScreen extends StatelessWidget {
         listenable: AppState.instance,
         builder: (context, _) {
           final requests = AppState.instance.requests;
-          final mine = AppState.instance.problems.where((p) => p.mine).toList();
+          if (AppState.instance.isTech) return _JobsInbox(requests: requests);
+          final mine = AppState.instance.problems;
           return ListView(
             padding: const EdgeInsets.fromLTRB(20, 20, 20, 24),
             children: [
@@ -87,6 +88,44 @@ class RequestsScreen extends StatelessWidget {
   }
 }
 
+/// Technician side: jobs that need an answer first, then the rest.
+class _JobsInbox extends StatelessWidget {
+  const _JobsInbox({required this.requests});
+
+  final List<JobRequest> requests;
+
+  @override
+  Widget build(BuildContext context) {
+    const active = {
+      RequestStatus.sent,
+      RequestStatus.quoted,
+      RequestStatus.scheduled,
+    };
+    final now = requests.where((r) => active.contains(r.status)).toList();
+    final old = requests.where((r) => !active.contains(r.status)).toList();
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(20, 20, 20, 24),
+      children: [
+        for (final (title, list, empty) in [
+          ('شغل حالي', now, 'لسا ما في طلبات. طلبات الزباين بتظهر هون.'),
+          ('شغل سابق', old, 'الشغل اللي بتخلّصه بيظهر هون.'),
+        ]) ...[
+          SectionTitle('$title (${list.length})'),
+          const SizedBox(height: 14),
+          if (list.isEmpty)
+            Text(empty, style: const TextStyle(color: AppColors.muted)),
+          for (final r in list)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 12),
+              child: _RequestCard(request: r),
+            ),
+          const SizedBox(height: 16),
+        ],
+      ],
+    );
+  }
+}
+
 class StatusPill extends StatelessWidget {
   const StatusPill({super.key, required this.status});
 
@@ -100,6 +139,7 @@ class StatusPill extends StatelessWidget {
       RequestStatus.scheduled => AppColors.lilac,
       RequestStatus.done => AppColors.orange,
       RequestStatus.rated => AppColors.light,
+      RequestStatus.cancelled => AppColors.line,
     };
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
@@ -127,15 +167,22 @@ class _RequestCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final hint = switch (request.status) {
-      RequestStatus.quoted => 'بانتظار موافقتك على السعر',
-      RequestStatus.done => 'قيّم الشغل',
-      _ => null,
-    };
+    final asTech = AppState.instance.isTech;
+    final hint = asTech
+        ? switch (request.status) {
+            RequestStatus.sent => 'ابعت سعر تقريبي',
+            RequestStatus.scheduled => 'خلّصت؟ علّم إنه جاهز',
+            _ => null,
+          }
+        : switch (request.status) {
+            RequestStatus.quoted => 'بانتظار موافقتك على السعر',
+            RequestStatus.done => 'قيّم الشغل',
+            _ => null,
+          };
     return AppCard(
       onTap: () => Navigator.of(context).push(
         MaterialPageRoute(
-          builder: (_) => RequestTrackingScreen(request: request),
+          builder: (_) => RequestTrackingScreen(requestId: request.id),
         ),
       ),
       child: Row(
@@ -161,7 +208,7 @@ class _RequestCard extends StatelessWidget {
                   ),
                 ),
                 Text(
-                  '${request.tech.name} · ${request.when}',
+                  '${asTech ? request.customerName : request.tech.name} · ${request.when}',
                   style: const TextStyle(
                     color: AppColors.muted,
                     fontSize: 12.5,

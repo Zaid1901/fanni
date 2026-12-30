@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../data/app_state.dart';
 import '../data/mock_data.dart';
 import '../data/models.dart';
 import '../theme/app_colors.dart';
@@ -22,15 +23,19 @@ class _SearchScreenState extends State<SearchScreen> {
   final _query = TextEditingController();
   String? _city;
   _Sort _sort = _Sort.rating;
+  bool _verified = false;
+  double _minRating = 0;
 
   @override
   void initState() {
     super.initState();
+    AppState.instance.addListener(_refresh);
     widget.tradeFilter.addListener(_refresh);
   }
 
   @override
   void dispose() {
+    AppState.instance.removeListener(_refresh);
     widget.tradeFilter.removeListener(_refresh);
     _query.dispose();
     super.dispose();
@@ -41,14 +46,20 @@ class _SearchScreenState extends State<SearchScreen> {
   void _clear() {
     _query.clear();
     widget.tradeFilter.value = null;
-    setState(() => _city = null);
+    setState(() {
+      _city = null;
+      _verified = false;
+      _minRating = 0;
+    });
   }
 
   List<Technician> get _results {
     final q = _query.text.trim();
     final trade = widget.tradeFilter.value;
-    final list = technicians.where((t) {
-      if (trade != null && t.trade != trade) return false;
+    final list = AppState.instance.technicians.where((t) {
+      if (trade != null && !t.offers(trade)) return false;
+      if (_verified && !t.certReviewed) return false;
+      if (t.rating < _minRating) return false;
       if (_city != null && t.city != _city) return false;
       if (q.isEmpty) return true;
       return t.name.contains(q) ||
@@ -121,6 +132,27 @@ class _SearchScreenState extends State<SearchScreen> {
                       side: BorderSide.none,
                       shape: const StadiumBorder(),
                       onSelected: (on) => setState(() => _city = on ? c : null),
+                    ),
+                  ),
+                for (final (label, on, tap) in [
+                  ('شهادة موثّقة', _verified, () => _verified = !_verified),
+                  (
+                    'تقييم 4.5 وفوق',
+                    _minRating > 0,
+                    () => _minRating = _minRating > 0 ? 0 : 4.5,
+                  ),
+                ])
+                  Padding(
+                    padding: const EdgeInsetsDirectional.only(end: 8),
+                    child: FilterChip(
+                      label: Text(label),
+                      selected: on,
+                      showCheckmark: false,
+                      selectedColor: AppColors.light,
+                      backgroundColor: AppColors.surface,
+                      side: BorderSide.none,
+                      shape: const StadiumBorder(),
+                      onSelected: (_) => setState(tap),
                     ),
                   ),
               ],

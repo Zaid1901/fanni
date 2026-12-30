@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../data/app_state.dart';
 import '../data/models.dart';
 import '../screens/problem_detail_screen.dart';
 import '../screens/request_form_screen.dart';
@@ -8,7 +9,6 @@ import '../theme/app_colors.dart';
 import 'blob.dart';
 import 'common.dart';
 import 'photo.dart';
-import 'work_art.dart';
 
 void openProfile(BuildContext context, Technician tech) {
   Navigator.of(context)
@@ -197,7 +197,11 @@ class PostCard extends StatelessWidget {
               borderRadius: BorderRadius.circular(18),
               child: AspectRatio(
                 aspectRatio: 16 / 10,
-                child: WorkArt(trade: tech.trade, seed: post.work.seed),
+                child: WorkImage(
+                  trade: tech.trade,
+                  url: post.work.photoUrl,
+                  seed: post.work.seed,
+                ),
               ),
             ),
           ),
@@ -249,12 +253,17 @@ class ProblemCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final n = post.interested.length;
-    final status = post.chosen != null
+    // A technician only sees their own interest, never how many others.
+    final status = AppState.instance.isTech
+        ? (post.iAmInterested
+              ? 'سجّلت اهتمامك'
+              : 'بدّه فني ${post.trade.label}')
+        : post.chosen != null
         ? 'اخترت ${post.chosen!.name}'
         : (n == 0 ? 'لسا ما في مهتمين' : '$n فني مهتم');
     return AppCard(
       onTap: () => Navigator.of(context).push(
-        MaterialPageRoute(builder: (_) => ProblemDetailScreen(post: post)),
+        MaterialPageRoute(builder: (_) => ProblemDetailScreen(postId: post.id)),
       ),
       child: Row(
         children: [
@@ -263,8 +272,12 @@ class ProblemCard extends StatelessWidget {
             child: SizedBox(
               width: 64,
               height: 64,
-              child: post.image != null
-                  ? ProblemImage(trade: post.trade, image: post.image)
+              child: post.image != null || post.photoUrl != null
+                  ? ProblemImage(
+                      trade: post.trade,
+                      image: post.image,
+                      url: post.photoUrl,
+                    )
                   : ColoredBox(
                       color: AppColors.surface,
                       child: Icon(

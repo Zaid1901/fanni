@@ -22,7 +22,14 @@ enum Trade {
 String priceRange(int from, int to) => 'من $from لـ $to دينار';
 
 class Work {
-  const Work(this.title, this.priceFrom, this.priceTo, this.seed, {this.image});
+  const Work(
+    this.title,
+    this.priceFrom,
+    this.priceTo,
+    this.seed, {
+    this.image,
+    this.photoUrl,
+  });
 
   final String title;
   final int priceFrom;
@@ -31,10 +38,23 @@ class Work {
 
   /// Photo the technician picked. Null shows a drawn placeholder instead.
   final Uint8List? image;
+
+  /// Photo stored on the server.
+  final String? photoUrl;
 }
 
 class Review {
-  const Review(this.author, this.rating, this.text, this.when);
+  const Review(
+    this.author,
+    this.rating,
+    this.text,
+    this.when, {
+    this.id = 0,
+    this.reply,
+  });
+
+  final int id;
+  final String? reply;
 
   final String author;
   final int rating;
@@ -58,7 +78,13 @@ class Technician {
     required this.reviews,
     this.certLevel,
     this.certReviewed = false,
+    this.trades = const [],
   });
+
+  /// Every trade the technician offers. Empty means only [trade].
+  final List<Trade> trades;
+
+  bool offers(Trade t) => t == trade || trades.contains(t);
 
   final int id;
   final String name;
@@ -94,7 +120,8 @@ enum RequestStatus {
   quoted('وصلك سعر'),
   scheduled('تحدد الموعد'),
   done('خلص الشغل'),
-  rated('تم التقييم');
+  rated('تم التقييم'),
+  cancelled('ملغي');
 
   const RequestStatus(this.label);
 
@@ -103,6 +130,9 @@ enum RequestStatus {
 
 class JobRequest {
   JobRequest({
+    this.id = 0,
+    this.customerName = '',
+    this.phone,
     required this.tech,
     required this.title,
     required this.area,
@@ -111,9 +141,15 @@ class JobRequest {
     this.status = RequestStatus.sent,
     this.quoteFrom,
     this.quoteTo,
+    this.quoteNote,
     this.myRating,
   });
 
+  int id;
+  final String customerName;
+
+  /// The other side's phone. Null until the customer accepts the quote.
+  final String? phone;
   final Technician tech;
   final String title;
   final String area;
@@ -122,6 +158,7 @@ class JobRequest {
   RequestStatus status;
   int? quoteFrom;
   int? quoteTo;
+  String? quoteNote;
   int? myRating;
 }
 
@@ -131,6 +168,9 @@ class JobRequest {
 /// The customer picks one by profile and reviews, then gets a private quote.
 class ProblemPost {
   ProblemPost({
+    this.id = 0,
+    this.photoUrl,
+    this.iAmInterested = false,
     required this.title,
     required this.trade,
     required this.area,
@@ -141,6 +181,12 @@ class ProblemPost {
     this.author = 'أنت',
     List<Technician>? interested,
   }) : interested = interested ?? [];
+
+  int id;
+  final String? photoUrl;
+
+  /// Technician side only. They never see who else is interested.
+  bool iAmInterested;
 
   final String title;
   final Trade trade;
@@ -160,15 +206,53 @@ class ProblemPost {
   bool get open => chosen == null;
 }
 
-/// A sign-in account. Kept in memory only; there is no backend yet.
+/// An app notification.
+class AppNotice {
+  const AppNotice(this.body, this.when, {this.isRead = false});
+
+  final String body;
+  final String when;
+  final bool isRead;
+}
+
+/// The signed-in user's own details, for the edit screen.
+class Profile {
+  const Profile({
+    required this.name,
+    required this.phone,
+    required this.areaId,
+    this.bio = '',
+  });
+
+  final String name;
+  final String phone;
+  final int areaId;
+  final String bio;
+}
+
+/// A district that customers and technicians choose from a list.
+class Area {
+  const Area(this.id, this.name, this.city);
+
+  final int id;
+  final String name;
+  final String city;
+
+  String get label => '$name، $city';
+}
+
+/// A signed-in account. Sample mode keeps the password in memory; with the
+/// server it is never stored in the app.
 class Account {
   const Account({
     required this.name,
     required this.email,
-    required this.password,
+    this.password = '',
     required this.isTech,
+    this.id = 0,
   });
 
+  final int id;
   final String name;
   final String email;
   final String password;

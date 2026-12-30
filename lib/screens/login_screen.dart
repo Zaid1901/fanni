@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../data/app_state.dart';
+import '../data/data_source.dart';
 import '../data/mock_data.dart';
 import '../theme/app_colors.dart';
 import '../widgets/blob.dart';
@@ -19,6 +21,7 @@ class _LoginScreenState extends State<LoginScreen> {
   final _email = TextEditingController();
   final _password = TextEditingController();
   bool _hidden = true;
+  bool _busy = false;
   String? _authError;
 
   @override
@@ -30,29 +33,33 @@ class _LoginScreenState extends State<LoginScreen> {
 
   /// One-tap demo accounts, so testers don't have to type anything.
   void _enterDemo({required bool asTech}) {
-    AppState.instance.signIn(asTech ? demoTech : demoCustomer);
-    Navigator.of(context).pushAndRemoveUntil(
-      MaterialPageRoute(builder: (_) => const HomeShell()),
-      (_) => false,
-    );
+    final a = asTech ? demoTech : demoCustomer;
+    _signIn(a.email, a.password);
   }
 
   void _submit() {
     if (!_formKey.currentState!.validate()) return;
-    // No backend yet: accounts are checked against the in-memory list.
-    final account = AppState.instance.findAccount(_email.text);
-    if (account == null || account.password != _password.text) {
-      setState(
-        () =>
-            _authError = 'الإيميل أو كلمة المرور غلط. جرّب حساب تجريبي من تحت.',
+    _signIn(_email.text, _password.text);
+  }
+
+  Future<void> _signIn(String email, String password) async {
+    if (_busy) return;
+    setState(() {
+      _busy = true;
+      _authError = null;
+    });
+    try {
+      await AppState.instance.signIn(email, password);
+      if (!mounted) return;
+      Navigator.of(context).pushAndRemoveUntil(
+        MaterialPageRoute(builder: (_) => const HomeShell()),
+        (_) => false,
       );
-      return;
+    } on FanniException catch (e) {
+      if (mounted) setState(() => _authError = e.message);
+    } finally {
+      if (mounted) setState(() => _busy = false);
     }
-    AppState.instance.signIn(account);
-    Navigator.of(context).pushAndRemoveUntil(
-      MaterialPageRoute(builder: (_) => const HomeShell()),
-      (_) => false,
-    );
   }
 
   @override
@@ -73,10 +80,10 @@ class _LoginScreenState extends State<LoginScreen> {
                         size: 88,
                         color: AppColors.white,
                         seed: 7,
-                        child: Icon(
-                          Icons.handyman_rounded,
-                          size: 42,
-                          color: AppColors.brand,
+                        child: Image(
+                          image: AssetImage('assets/brand/fanni-logo.png'),
+                          width: 52,
+                          semanticLabel: 'فنّي',
                         ),
                       ),
                       const SizedBox(height: 14),
@@ -195,8 +202,9 @@ class _LoginScreenState extends State<LoginScreen> {
                       ],
                     ),
                     const SizedBox(height: 8),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
+                    Wrap(
+                      alignment: WrapAlignment.center,
+                      crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
                         const Text('ليس لديك حساب؟'),
                         TextButton(

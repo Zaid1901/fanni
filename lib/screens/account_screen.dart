@@ -1,9 +1,11 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../data/mock_data.dart';
+import '../data/app_state.dart';
 import '../theme/app_colors.dart';
 import '../widgets/blob.dart';
 import '../widgets/common.dart';
+import 'edit_profile_screen.dart';
+import 'licence_screen.dart';
 import 'login_screen.dart';
 import 'my_works_screen.dart';
 
@@ -41,7 +43,7 @@ class AccountScreen extends StatelessWidget {
                     children: [
                       Text(state.user?.name ?? 'حسابي', style: text.titleLarge),
                       Text(
-                        state.isTech ? 'فني · عمّان' : 'زبون · عمّان',
+                        state.isTech ? 'فني' : 'زبون',
                         style: const TextStyle(color: AppColors.muted),
                       ),
                     ],
@@ -50,24 +52,26 @@ class AccountScreen extends StatelessWidget {
               ],
             ),
             const SizedBox(height: 18),
-            Material(
-              color: AppColors.surface,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(22),
-              ),
-              clipBehavior: Clip.antiAlias,
-              child: SwitchListTile(
-                value: state.isTech,
-                onChanged: state.setTechMode,
-                title: const Text(
-                  'وضع الفني',
-                  style: TextStyle(fontWeight: FontWeight.w700),
+            // Sample mode only: one phone can show both sides.
+            if (!state.source.live)
+              Material(
+                color: AppColors.surface,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(22),
                 ),
-                subtitle: const Text(
-                  'شوف التطبيق زي ما بيشوفه الفني (للتجربة)',
+                clipBehavior: Clip.antiAlias,
+                child: SwitchListTile(
+                  value: state.isTech,
+                  onChanged: (v) => state.setTechMode(v),
+                  title: const Text(
+                    'وضع الفني',
+                    style: TextStyle(fontWeight: FontWeight.w700),
+                  ),
+                  subtitle: const Text(
+                    'شوف التطبيق زي ما بيشوفه الفني (للتجربة)',
+                  ),
                 ),
               ),
-            ),
             if (state.isTech) ...[
               const SizedBox(height: 10),
               _Row(
@@ -75,6 +79,13 @@ class AccountScreen extends StatelessWidget {
                 label: 'أعمالي وتقييماتي',
                 onTap: () => Navigator.of(context).push(
                   MaterialPageRoute(builder: (_) => const MyWorksScreen()),
+                ),
+              ),
+              _Row(
+                icon: Icons.workspace_premium_outlined,
+                label: 'شهادة المزاولة',
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute(builder: (_) => const LicenceScreen()),
                 ),
               ),
             ],
@@ -147,12 +158,9 @@ class AccountScreen extends StatelessWidget {
             _Row(
               icon: Icons.person_outline_rounded,
               label: 'معلوماتي',
-              onTap: () => _soon(context, 'تعديل المعلومات'),
-            ),
-            _Row(
-              icon: Icons.workspace_premium_outlined,
-              label: 'شهادة المزاولة',
-              onTap: () => _soon(context, 'رفع الشهادة'),
+              onTap: () => Navigator.of(context).push(
+                MaterialPageRoute(builder: (_) => const EditProfileScreen()),
+              ),
             ),
             _Row(
               icon: Icons.help_outline_rounded,

@@ -2,7 +2,8 @@ import 'dart:typed_data';
 
 import 'package:material_ui/material_ui.dart';
 
-import '../data/mock_data.dart';
+import '../data/app_state.dart';
+import '../data/data_source.dart';
 import '../data/models.dart';
 import '../theme/app_colors.dart';
 import '../widgets/common.dart';
@@ -23,7 +24,8 @@ class _PostProblemScreenState extends State<PostProblemScreen> {
   final _formKey = GlobalKey<FormState>();
   final _title = TextEditingController();
   final _details = TextEditingController();
-  final _area = TextEditingController();
+  Area? _area;
+  bool _busy = false;
   Uint8List? _image;
   Trade? _trade;
   bool _tradeError = false;
@@ -33,28 +35,34 @@ class _PostProblemScreenState extends State<PostProblemScreen> {
   void dispose() {
     _title.dispose();
     _details.dispose();
-    _area.dispose();
     super.dispose();
   }
 
-  void _submit() {
+  Future<void> _submit() async {
     final ok = _formKey.currentState!.validate();
     setState(() => _tradeError = _trade == null);
-    if (!ok || _trade == null) return;
-    final post = ProblemPost(
+    if (!ok || _trade == null || _busy) return;
+    _busy = true;
+    var id = 0;
+    final job = NewJob(
       title: _title.text.trim(),
       details: _details.text.trim(),
-      area: _area.text.trim(),
-      trade: _trade!,
+      area: _area!,
       when: _when,
-      image: _image,
     );
-    AppState.instance.addProblem(post);
-    Navigator.of(context).pushReplacement(
-      MaterialPageRoute(builder: (_) => ProblemDetailScreen(post: post)),
+    final done = await attempt(
+      context,
+      () async => id = await AppState.instance.run(
+        (s) => s.publishProblem(job, _trade!, _image),
+      ),
     );
+    _busy = false;
+    if (!done || !mounted) return;
     ScaffoldMessenger.of(context)
         .showSnackBar(const SnackBar(content: Text('انتشرت مشكلتك')));
+    Navigator.of(context).pushReplacement(
+      MaterialPageRoute(builder: (_) => ProblemDetailScreen(postId: id)),
+    );
   }
 
   @override
@@ -138,15 +146,7 @@ class _PostProblemScreenState extends State<PostProblemScreen> {
                 const SizedBox(height: 16),
                 LabeledField(
                   label: 'المنطقة',
-                  child: TextFormField(
-                    controller: _area,
-                    decoration: const InputDecoration(
-                      hintText: 'طبربور، عمّان',
-                      prefixIcon: Icon(Icons.location_on_outlined),
-                    ),
-                    validator: (v) =>
-                        (v == null || v.trim().isEmpty) ? 'اكتب منطقتك' : null,
-                  ),
+                  child: AreaField(onChanged: (a) => _area = a),
                 ),
                 const SizedBox(height: 18),
                 const _Label('متى بدك الفني؟'),

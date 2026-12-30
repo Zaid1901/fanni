@@ -1,6 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../data/mock_data.dart';
+import '../data/app_state.dart';
 import '../data/models.dart';
 import '../theme/app_colors.dart';
 import '../widgets/blob.dart';
@@ -16,11 +16,20 @@ class TechProfileScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme;
-    // The signed-in technician's works live in the app state.
-    final works = tech.id == myTech.id ? AppState.instance.myWorks : tech.works;
+    final works = tech.works;
 
     return Scaffold(
-      appBar: AppBar(title: const Text('ملف الفني')),
+      appBar: AppBar(
+        title: const Text('ملف الفني'),
+        actions: [
+          if (!AppState.instance.isTech)
+            IconButton(
+              tooltip: 'بلّغ عن الفني',
+              icon: const Icon(Icons.flag_outlined),
+              onPressed: () => reportDialog(context, 'user', tech.id),
+            ),
+        ],
+      ),
       body: ListView(
         padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
         children: [
@@ -110,36 +119,23 @@ class TechProfileScreen extends StatelessWidget {
             ),
         ],
       ),
-      bottomNavigationBar: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(20, 8, 20, 12),
-          child: Row(
-            children: [
-              Expanded(
-                child: PillButton(
-                  label: 'اطلب سعر تقريبي',
-                  onPressed: () => openRequestForm(context, tech),
+      bottomNavigationBar: AppState.instance.isTech
+          ? null
+          : SafeArea(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(20, 8, 20, 12),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: PillButton(
+                        label: 'اطلب سعر تقريبي',
+                        onPressed: () => openRequestForm(context, tech),
+                      ),
+                    ),
+                  ],
                 ),
               ),
-              const SizedBox(width: 10),
-              IconButton.outlined(
-                tooltip: 'اتصال',
-                style: IconButton.styleFrom(
-                  minimumSize: const Size(52, 52),
-                  side: const BorderSide(color: AppColors.deep, width: 1.6),
-                  foregroundColor: AppColors.deep,
-                ),
-                icon: const Icon(Icons.call_outlined),
-                onPressed: () => ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(
-                    content: Text('الاتصال بيتفعّل لما نربط أرقام الفنيين.'),
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
+            ),
     );
   }
 }
@@ -165,6 +161,7 @@ class _WorkCard extends StatelessWidget {
               child: WorkImage(
                 trade: trade,
                 image: work.image,
+                url: work.photoUrl,
                 seed: work.seed,
               ),
             ),
@@ -202,9 +199,43 @@ class _WorkCard extends StatelessWidget {
 }
 
 class ReviewTile extends StatelessWidget {
-  const ReviewTile({super.key, required this.review});
+  const ReviewTile({super.key, required this.review, this.canReply = false});
 
   final Review review;
+
+  /// True on the technician's own page. Each review gets one reply.
+  final bool canReply;
+
+  Future<void> _reply(BuildContext context) async {
+    final field = TextEditingController();
+    final text = await showDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text('ردّك على ${review.author}'),
+        content: TextField(
+          controller: field,
+          maxLength: 300,
+          maxLines: 3,
+          autofocus: true,
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('إلغاء'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(field.text.trim()),
+            child: const Text('انشر الرد'),
+          ),
+        ],
+      ),
+    );
+    if (text == null || text.length < 2 || !context.mounted) return;
+    await attempt(
+      context,
+      () => AppState.instance.run((s) => s.reply(review, text)),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -246,6 +277,31 @@ class ReviewTile extends StatelessWidget {
             review.when,
             style: const TextStyle(color: AppColors.muted, fontSize: 12),
           ),
+          if (review.reply != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Text(
+                'رد الفني: ${review.reply}',
+                style: const TextStyle(
+                  color: AppColors.brand,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            )
+          else if (canReply)
+            Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: [
+                TextButton(
+                  onPressed: () => reportDialog(context, 'review', review.id),
+                  child: const Text('بلّغ'),
+                ),
+                TextButton(
+                  onPressed: () => _reply(context),
+                  child: const Text('رد'),
+                ),
+              ],
+            ),
         ],
       ),
     );

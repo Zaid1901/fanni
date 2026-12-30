@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../data/mock_data.dart';
+import '../data/app_state.dart';
+import '../data/data_source.dart';
 import '../data/models.dart';
 import '../theme/app_colors.dart';
 import '../widgets/blob.dart';
@@ -22,34 +23,40 @@ class _RequestFormScreenState extends State<RequestFormScreen> {
   final _formKey = GlobalKey<FormState>();
   final _title = TextEditingController();
   final _details = TextEditingController();
-  final _area = TextEditingController();
+  Area? _area;
+  bool _busy = false;
   String _when = _times.first;
 
   @override
   void dispose() {
     _title.dispose();
     _details.dispose();
-    _area.dispose();
     super.dispose();
   }
 
-  void _submit() {
-    if (!_formKey.currentState!.validate()) return;
-    final request = JobRequest(
-      tech: widget.tech,
+  Future<void> _submit() async {
+    if (!_formKey.currentState!.validate() || _busy) return;
+    _busy = true;
+    var id = 0;
+    final job = NewJob(
       title: _title.text.trim(),
       details: _details.text.trim(),
-      area: _area.text.trim(),
+      area: _area!,
       when: _when,
     );
-    AppState.instance.add(request);
-    Navigator.of(context).pushReplacement(
-      MaterialPageRoute(
-        builder: (_) => RequestTrackingScreen(request: request),
+    final ok = await attempt(
+      context,
+      () async => id = await AppState.instance.run(
+        (s) => s.sendRequest(widget.tech, job),
       ),
     );
+    _busy = false;
+    if (!ok || !mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(content: Text('انبعث طلبك لـ ${widget.tech.name}')),
+    );
+    Navigator.of(context).pushReplacement(
+      MaterialPageRoute(builder: (_) => RequestTrackingScreen(requestId: id)),
     );
   }
 
@@ -111,7 +118,9 @@ class _RequestFormScreenState extends State<RequestFormScreen> {
                     controller: _title,
                     textInputAction: TextInputAction.next,
                     decoration: InputDecoration(
-                      hintText: tech.works.first.title,
+                      hintText: tech.works.isEmpty
+                          ? 'تصليح أو تركيب'
+                          : tech.works.first.title,
                     ),
                     validator: (v) => (v == null || v.trim().length < 3)
                         ? 'اكتب شو الشغل المطلوب'
@@ -132,15 +141,7 @@ class _RequestFormScreenState extends State<RequestFormScreen> {
                 const SizedBox(height: 16),
                 LabeledField(
                   label: 'المنطقة',
-                  child: TextFormField(
-                    controller: _area,
-                    decoration: const InputDecoration(
-                      hintText: 'طبربور، عمّان',
-                      prefixIcon: Icon(Icons.location_on_outlined),
-                    ),
-                    validator: (v) =>
-                        (v == null || v.trim().isEmpty) ? 'اكتب منطقتك' : null,
-                  ),
+                  child: AreaField(onChanged: (a) => _area = a),
                 ),
                 const SizedBox(height: 18),
                 const Padding(

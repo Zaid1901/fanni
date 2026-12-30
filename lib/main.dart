@@ -1,15 +1,20 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'data/app_state.dart';
+import 'screens/home_shell.dart';
 import 'screens/onboarding_screen.dart';
 import 'theme/app_colors.dart';
 import 'theme/app_theme.dart';
 
-void main() {
-  runApp(const FanniApp());
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  runApp(FanniApp(signedIn: await AppState.instance.restore()));
 }
 
 class FanniApp extends StatelessWidget {
-  const FanniApp({super.key});
+  const FanniApp({super.key, this.signedIn = false});
+
+  final bool signedIn;
 
   @override
   Widget build(BuildContext context) {
@@ -31,7 +36,7 @@ class FanniApp extends StatelessWidget {
           ),
         ),
       ),
-      home: const OnboardingScreen(),
+      home: signedIn ? const HomeShell() : const OnboardingScreen(),
     );
   }
 }

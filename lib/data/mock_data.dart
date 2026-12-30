@@ -1,10 +1,7 @@
-import 'package:flutter/foundation.dart';
-
 import 'models.dart';
 
-/// Sample data so every screen opens in a realistic state.
-/// Replace with real data when the backend is connected.
-const technicians = <Technician>[
+/// Sample data for the demo that runs without a server.
+const sampleTechnicians = <Technician>[
   Technician(
     id: 1,
     name: 'بشار تيّم',
@@ -126,43 +123,57 @@ const technicians = <Technician>[
   ),
 ];
 
-final posts = <Post>[
+final samplePosts = <Post>[
   Post(
-    technicians[0],
+    sampleTechnicians[0],
     'الحمدلله، اليوم أنهينا تبليط واجهة منزل ريفي.',
-    technicians[0].works[0],
+    sampleTechnicians[0].works[0],
     'قبل ساعتين',
   ),
   Post(
-    technicians[2],
+    sampleTechnicians[2],
     'تمديد كهرباء كامل لشقة جديدة، جاهزة للتسليم.',
-    technicians[2].works[0],
+    sampleTechnicians[2].works[0],
     'قبل 5 ساعات',
   ),
   Post(
-    technicians[1],
+    sampleTechnicians[1],
     'خزانة حائط تفصيل، خشب لاتيه مع تشطيب مات.',
-    technicians[1].works[0],
+    sampleTechnicians[1].works[0],
     'أمس',
   ),
   Post(
-    technicians[4],
+    sampleTechnicians[4],
     'دهان شقة 3 غرف خلال 4 أيام.',
-    technicians[4].works[0],
+    sampleTechnicians[4].works[0],
     'قبل يومين',
   ),
 ];
 
 const cities = ['عمّان', 'الزرقاء', 'إربد'];
 
+const sampleAreas = [
+  Area(11, 'طبربور', 'عمّان'),
+  Area(12, 'ماركا', 'عمّان'),
+  Area(13, 'جبل الحسين', 'عمّان'),
+  Area(14, 'خلدا', 'عمّان'),
+  Area(15, 'الجبيهة', 'عمّان'),
+  Area(21, 'الحي الشرقي', 'إربد'),
+  Area(22, 'الحي الجنوبي', 'إربد'),
+  Area(31, 'الزرقاء الجديدة', 'الزرقاء'),
+  Area(32, 'حي معصوم', 'الزرقاء'),
+];
+
 /// Two ready-made demo accounts for testers. Fake people, fake credentials.
 const demoCustomer = Account(
+  id: 201,
   name: 'ليث حداد',
   email: 'zaboon@fanni.demo',
   password: 'fanni2026',
   isTech: false,
 );
 const demoTech = Account(
+  id: 99,
   name: 'يوسف عيسى',
   email: 'fanni@fanni.demo',
   password: 'fanni2026',
@@ -188,124 +199,3 @@ const myTech = Technician(
     Review('عمر', 4, 'منيح، والسعر كان واضح من الأول.', 'قبل 3 أسابيع'),
   ],
 );
-
-/// In-memory store for the user's requests. Lives until the app restarts.
-class AppState extends ChangeNotifier {
-  AppState._();
-
-  static final instance = AppState._();
-
-  final List<JobRequest> requests = [
-    JobRequest(
-      tech: technicians[3],
-      title: 'تسريب تحت المغسلة',
-      area: 'الزرقاء الجديدة',
-      when: 'اليوم',
-      status: RequestStatus.quoted,
-      quoteFrom: 15,
-      quoteTo: 25,
-    ),
-    JobRequest(
-      tech: technicians[5],
-      title: 'صيانة مكيف غرفة النوم',
-      area: 'خلدا',
-      when: 'هالأسبوع',
-      status: RequestStatus.done,
-      quoteFrom: 25,
-      quoteTo: 40,
-    ),
-  ];
-
-  /// False: browsing as a customer. True: browsing as a technician.
-  bool isTech = false;
-
-  final List<ProblemPost> problems = [
-    ProblemPost(
-      title: 'فيش الصالون ما بيشتغل',
-      trade: Trade.electric,
-      area: 'جبل الحسين، عمّان',
-      when: 'بكرا',
-      details: 'فيشين جنب التلفزيون وقفوا مرة وحدة.',
-      interested: [technicians[2]],
-    ),
-    ProblemPost(
-      title: 'تسريب مي من سقف الحمام',
-      trade: Trade.plumbing,
-      area: 'طبربور، عمّان',
-      when: 'اليوم',
-      details: 'في بقعة مي بالسقف صارلها يومين وبتكبر.',
-      mine: false,
-      author: 'أم خالد',
-    ),
-    ProblemPost(
-      title: 'بلاط مكسور بالمطبخ',
-      trade: Trade.tiling,
-      area: 'خلدا، عمّان',
-      when: 'هالأسبوع',
-      details: '4 بلاطات مكسورات جنب المجلى.',
-      mine: false,
-      author: 'معتز',
-      interested: [technicians[0]],
-    ),
-  ];
-
-  /// Works the signed-in technician added to their own profile.
-  final List<Work> myWorks = [
-    const Work('تركيب إنارة مخفية لصالون', 60, 90, 31),
-  ];
-
-  /// Accounts that can sign in: the two demo ones, plus any created
-  /// through the sign-up screen during this run.
-  final List<Account> accounts = [demoCustomer, demoTech];
-
-  /// The signed-in account, or null before sign-in.
-  Account? user;
-
-  Account? findAccount(String email) {
-    final key = email.trim().toLowerCase();
-    for (final a in accounts) {
-      if (a.email.toLowerCase() == key) return a;
-    }
-    return null;
-  }
-
-  void signIn(Account account) {
-    user = account;
-    isTech = account.isTech;
-    notifyListeners();
-  }
-
-  void register(Account account) {
-    accounts.add(account);
-    signIn(account);
-  }
-
-  void signOut() {
-    user = null;
-    isTech = false;
-    notifyListeners();
-  }
-
-  void setTechMode(bool value) {
-    isTech = value;
-    notifyListeners();
-  }
-
-  void addProblem(ProblemPost post) {
-    problems.insert(0, post);
-    notifyListeners();
-  }
-
-  void addMyWork(Work work) {
-    myWorks.insert(0, work);
-    notifyListeners();
-  }
-
-  void add(JobRequest request) {
-    requests.insert(0, request);
-    notifyListeners();
-  }
-
-  /// Call after changing a request so listening screens rebuild.
-  void touch() => notifyListeners();
-}

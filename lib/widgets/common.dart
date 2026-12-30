@@ -1,5 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../data/app_state.dart';
+import '../data/data_source.dart';
+import '../data/models.dart';
 import '../theme/app_colors.dart';
 
 /// Full-width pill button. Filled by default, outlined when [outlined].
@@ -420,6 +423,111 @@ class ForwardChevron extends StatelessWidget {
       // Fixed direction so the icon is never mirrored a second time.
       textDirection: TextDirection.ltr,
       color: AppColors.muted,
+    );
+  }
+}
+
+/// Runs a change and shows a readable message if it fails.
+/// Returns true when it worked.
+Future<bool> attempt(BuildContext context, Future<void> Function() work) async {
+  final messenger = ScaffoldMessenger.of(context);
+  try {
+    await work();
+    return true;
+  } on FanniException catch (e) {
+    messenger.showSnackBar(SnackBar(content: Text(e.message)));
+    return false;
+  }
+}
+
+/// Asks why, then sends the report to the administrators.
+Future<void> reportDialog(BuildContext context, String type, int id) async {
+  final field = TextEditingController();
+  final reason = await showDialog<String>(
+    context: context,
+    builder: (context) => AlertDialog(
+      title: const Text('بلّغ المشرفين'),
+      content: TextField(
+        controller: field,
+        maxLength: 300,
+        maxLines: 3,
+        autofocus: true,
+        decoration: const InputDecoration(hintText: 'شو المشكلة؟'),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('إلغاء'),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.of(context).pop(field.text.trim()),
+          child: const Text('ابعت البلاغ'),
+        ),
+      ],
+    ),
+  );
+  if (reason == null || reason.length < 3 || !context.mounted) return;
+  final messenger = ScaffoldMessenger.of(context);
+  final ok = await attempt(
+    context,
+    () => AppState.instance.run((s) => s.report(type, id, reason)),
+  );
+  if (ok) {
+    messenger.showSnackBar(
+      const SnackBar(content: Text('وصل بلاغك، والمشرف رح يراجعه')),
+    );
+  }
+}
+
+/// District list. Choosing instead of typing lets the app match technicians
+/// to jobs in the areas they serve.
+class AreaField extends StatefulWidget {
+  const AreaField({super.key, required this.onChanged, this.initialId});
+
+  final int? initialId;
+  final ValueChanged<Area?> onChanged;
+
+  @override
+  State<AreaField> createState() => _AreaFieldState();
+}
+
+class _AreaFieldState extends State<AreaField> {
+  List<Area> _areas = const [];
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    try {
+      final areas = await AppState.instance.source.areas();
+      if (!mounted) return;
+      setState(() => _areas = areas);
+    } on FanniException catch (e) {
+      if (mounted) setState(() => _error = e.message);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return DropdownButtonFormField<Area>(
+      key: ValueKey(_areas.length),
+      initialValue: _areas.where((a) => a.id == widget.initialId).firstOrNull,
+      isExpanded: true,
+      decoration: InputDecoration(
+        hintText: 'اختار المنطقة',
+        errorText: _error,
+        prefixIcon: const Icon(Icons.location_on_outlined),
+      ),
+      items: [
+        for (final a in _areas)
+          DropdownMenuItem(value: a, child: Text(a.label)),
+      ],
+      onChanged: widget.onChanged,
+      validator: (a) => a == null ? 'اختار منطقتك' : null,
     );
   }
 }

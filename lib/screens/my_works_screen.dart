@@ -1,7 +1,7 @@
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../data/mock_data.dart';
+import '../data/app_state.dart';
 import '../data/models.dart';
 import '../theme/app_colors.dart';
 import '../widgets/blob.dart';
@@ -13,6 +13,31 @@ import 'tech_profile_screen.dart';
 class MyWorksScreen extends StatelessWidget {
   const MyWorksScreen({super.key});
 
+  Future<void> _delete(BuildContext context, Work work) async {
+    final yes = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('تحذف هاد العمل؟'),
+        content: Text('"${work.title}" بينحذف من ملفك وما بيرجع.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('خلّيه'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('احذفه'),
+          ),
+        ],
+      ),
+    );
+    if (yes != true || !context.mounted) return;
+    await attempt(
+      context,
+      () => AppState.instance.run((s) => s.deleteWork(work)),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme;
@@ -21,7 +46,9 @@ class MyWorksScreen extends StatelessWidget {
       body: ListenableBuilder(
         listenable: AppState.instance,
         builder: (context, _) {
-          final works = AppState.instance.myWorks;
+          final myTech = AppState.instance.me;
+          if (myTech == null) return const SizedBox.shrink();
+          final works = myTech.works;
           return ListView(
             padding: const EdgeInsets.fromLTRB(20, 8, 20, 28),
             children: [
@@ -86,6 +113,7 @@ class MyWorksScreen extends StatelessWidget {
                           child: WorkImage(
                             trade: myTech.trade,
                             image: w.image,
+                            url: w.photoUrl,
                             seed: w.seed,
                           ),
                         ),
@@ -110,6 +138,14 @@ class MyWorksScreen extends StatelessWidget {
                                   fontSize: 13,
                                 ),
                               ),
+                              IconButton(
+                                tooltip: 'احذف العمل',
+                                icon: const Icon(
+                                  Icons.delete_outline_rounded,
+                                  color: AppColors.danger,
+                                ),
+                                onPressed: () => _delete(context, w),
+                              ),
                             ],
                           ),
                         ),
@@ -123,7 +159,7 @@ class MyWorksScreen extends StatelessWidget {
               for (final r in myTech.reviews)
                 Padding(
                   padding: const EdgeInsets.only(bottom: 10),
-                  child: ReviewTile(review: r),
+                  child: ReviewTile(review: r, canReply: true),
                 ),
             ],
           );
@@ -147,6 +183,8 @@ class _AddWorkScreenState extends State<AddWorkScreen> {
   final _from = TextEditingController();
   final _to = TextEditingController();
   Uint8List? _image;
+  bool _photoError = false;
+  bool _busy = false;
 
   @override
   void dispose() {
@@ -156,17 +194,24 @@ class _AddWorkScreenState extends State<AddWorkScreen> {
     super.dispose();
   }
 
-  void _submit() {
-    if (!_formKey.currentState!.validate()) return;
-    AppState.instance.addMyWork(
-      Work(
-        _title.text.trim(),
-        int.parse(_from.text),
-        int.parse(_to.text),
-        AppState.instance.myWorks.length + 40,
-        image: _image,
+  Future<void> _submit() async {
+    final ok = _formKey.currentState!.validate();
+    setState(() => _photoError = _image == null);
+    if (!ok || _image == null || _busy) return;
+    _busy = true;
+    final done = await attempt(
+      context,
+      () => AppState.instance.run(
+        (s) => s.addWork(
+          _title.text.trim(),
+          int.parse(_from.text),
+          int.parse(_to.text),
+          _image,
+        ),
       ),
     );
+    _busy = false;
+    if (!done || !mounted) return;
     Navigator.of(context).pop();
     ScaffoldMessenger.of(context)
         .showSnackBar(const SnackBar(content: Text('انضاف العمل لملفك')));
@@ -199,6 +244,14 @@ class _AddWorkScreenState extends State<AddWorkScreen> {
                   hint: 'أضف صورة للشغل بعد ما خلص',
                   onChanged: (bytes) => setState(() => _image = bytes),
                 ),
+                if (_photoError && _image == null)
+                  const Padding(
+                    padding: EdgeInsetsDirectional.only(start: 4, top: 6),
+                    child: Text(
+                      'أضف صورة للشغل',
+                      style: TextStyle(color: AppColors.danger, fontSize: 12.5),
+                    ),
+                  ),
                 const SizedBox(height: 16),
                 LabeledField(
                   label: 'شو الشغل؟',

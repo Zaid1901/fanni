@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../data/mock_data.dart';
+import '../data/app_state.dart';
+import '../data/data_source.dart';
 import '../data/models.dart';
 import '../theme/app_colors.dart';
 import '../widgets/common.dart';
@@ -22,28 +23,40 @@ class _SignupScreenState extends State<SignupScreen> {
   final _name = TextEditingController();
   final _email = TextEditingController();
   final _password = TextEditingController();
+  final _phone = TextEditingController();
+  Area? _area;
+  bool _busy = false;
 
   @override
   void dispose() {
     _name.dispose();
     _email.dispose();
     _password.dispose();
+    _phone.dispose();
     super.dispose();
   }
 
-  void _submit() {
+  Future<void> _submit() async {
     final ok = _formKey.currentState!.validate();
     final tradeMissing = _isTech && _trade == null;
     setState(() => _tradeError = tradeMissing);
-    if (!ok || tradeMissing) return;
-    AppState.instance.register(
-      Account(
-        name: _name.text.trim(),
-        email: _email.text.trim(),
-        password: _password.text,
-        isTech: _isTech,
+    if (!ok || tradeMissing || _busy) return;
+    _busy = true;
+    final done = await attempt(
+      context,
+      () => AppState.instance.register(
+        NewAccount(
+          name: _name.text.trim(),
+          email: _email.text.trim(),
+          phone: _phone.text.trim(),
+          password: _password.text,
+          area: _area!,
+          trade: _isTech ? _trade : null,
+        ),
       ),
     );
+    _busy = false;
+    if (!done || !mounted) return;
     Navigator.of(context).pushAndRemoveUntil(
       MaterialPageRoute(builder: (_) => const HomeShell()),
       (_) => false,
@@ -121,12 +134,34 @@ class _SignupScreenState extends State<SignupScreen> {
                       if (v == null || !v.contains('@')) {
                         return 'اكتب بريد إلكتروني صحيح';
                       }
-                      if (AppState.instance.findAccount(v) != null) {
-                        return 'هاد الإيميل مسجّل. سجّل دخولك.';
-                      }
                       return null;
                     },
                   ),
+                ),
+                const SizedBox(height: 16),
+                LabeledField(
+                  label: 'رقم التلفون',
+                  child: TextFormField(
+                    controller: _phone,
+                    keyboardType: TextInputType.phone,
+                    textDirection: TextDirection.ltr,
+                    textAlign: TextAlign.end,
+                    textInputAction: TextInputAction.next,
+                    decoration: const InputDecoration(
+                      hintText: '07XXXXXXXX',
+                      helperText: 'بيضل مخفي لحد ما تتفقوا على السعر',
+                      prefixIcon: Icon(Icons.phone_outlined),
+                    ),
+                    validator: (v) =>
+                        RegExp(r'^07\d{8}$').hasMatch(v?.trim() ?? '')
+                        ? null
+                        : 'اكتب رقم من 10 خانات بيبدأ بـ 07',
+                  ),
+                ),
+                const SizedBox(height: 16),
+                LabeledField(
+                  label: 'المنطقة',
+                  child: AreaField(onChanged: (a) => _area = a),
                 ),
                 const SizedBox(height: 16),
                 LabeledField(
@@ -202,8 +237,9 @@ class _SignupScreenState extends State<SignupScreen> {
                 const SizedBox(height: 26),
                 PillButton(label: 'إنشاء الحساب', onPressed: _submit),
                 const SizedBox(height: 4),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
+                Wrap(
+                  alignment: WrapAlignment.center,
+                  crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
                     const Text('لديك حساب بالفعل؟'),
                     TextButton(
